@@ -1,0 +1,39 @@
+{
+  "miou": 0.488814712208389,
+  "pixel_accuracy": 0.861415732765146,
+  "mean_accuracy": 0.7384001588210827,
+  "frequency_weighted_iou": 0.7974353851310304,
+  "benchmark": {
+    "mean_latency_ms": 5.338236813545227,
+    "std_latency_ms": 0.1396916095066397,
+    "min_latency_ms": 4.974592208862305,
+    "max_latency_ms": 5.733344078063965,
+    "median_latency_ms": 5.3591039180755615,
+    "fps": 187.32777037215786,
+    "batch_size": 1,
+    "input_resolution": "512x512"
+  },
+  "class_iou": {
+    "road": 0.9158195337051432,
+    "sidewalk": 0.5817116174609388,
+    "building": 0.7922717567149732,
+    "wall": 0.4234533221928468,
+    "fence": 0.2702600115739887,
+    "pole": 0.19428471341928627,
+    "traffic light": 0.17998357539061852,
+    "traffic sign": 0.34625630657681683,
+    "vegetation": 0.8020645060188136,
+    "terrain": 0.45092661303429693,
+    "sky": 0.8760643417390253,
+    "person": 0.45616854029437603,
+    "rider": 0.21851501683263677,
+    "car": 0.786638228176903,
+    "truck": 0.341482041062133,
+    "bus": 0.47673988780551874,
+    "train": 0.46848160113466236,
+    "motorcycle": 0.2360636647962943,
+    "bicycle": 0.47029425403011943
+  },
+  "checkpoint": "outputs/baseline/checkpoints/best_model.pth",
+  "split": "val"
+}

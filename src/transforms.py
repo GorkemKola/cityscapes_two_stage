@@ -41,7 +41,6 @@ def get_train_transforms(
     """
     transforms_list = []
     
-    # Random scaling
     transforms_list.append(
         A.RandomScale(
             scale_limit=(scale_range[0] - 1.0, scale_range[1] - 1.0),
@@ -50,7 +49,6 @@ def get_train_transforms(
         )
     )
     
-    # Pad if image is smaller than crop size (after scaling down)
     transforms_list.append(
         A.PadIfNeeded(
             min_height=image_size[0],
@@ -60,21 +58,17 @@ def get_train_transforms(
             fill_mask=255,  # Ignore index for padded regions
         )
     )
-    
-    # Random crop
+
     transforms_list.append(
         A.RandomCrop(
             height=image_size[0],
             width=image_size[1],
         )
     )
-    
-    # Random horizontal flip
     transforms_list.append(
         A.HorizontalFlip(p=0.5)
     )
     
-    # Color jittering
     if use_color_jitter:
         transforms_list.append(
             A.ColorJitter(
@@ -86,7 +80,6 @@ def get_train_transforms(
             )
         )
     
-    # Normalization and tensor conversion
     transforms_list.extend([
         A.Normalize(mean=mean, std=std),
         ToTensorV2(),
@@ -170,21 +163,17 @@ def denormalize(
 
 
 if __name__ == "__main__":
-    # Quick test
     import cv2
     
     print("Testing transforms...")
-    
-    # Create dummy image and mask
+
     image = np.random.randint(0, 255, (1024, 2048, 3), dtype=np.uint8)
     mask = np.random.randint(0, 19, (1024, 2048), dtype=np.uint8)
     
-    # Test train transforms
     train_tf = get_train_transforms()
     result = train_tf(image=image, mask=mask)
     print(f"Train - Image shape: {result['image'].shape}, Mask shape: {result['mask'].shape}")
     
-    # Test val transforms
     val_tf = get_val_transforms()
     result = val_tf(image=image, mask=mask)
     print(f"Val - Image shape: {result['image'].shape}, Mask shape: {result['mask'].shape}")

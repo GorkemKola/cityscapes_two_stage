@@ -43,16 +43,15 @@ class SegFormerWrapper(nn.Module):
         self.num_classes = num_classes
         self.image_size = image_size
         
+
         if pretrained:
-            # Load pretrained model and modify the classification head
             print(f"Loading pretrained model: {model_name}")
             self.model = SegformerForSemanticSegmentation.from_pretrained(
                 model_name,
                 num_labels=num_classes,
-                ignore_mismatched_sizes=True,  # Allow different num_classes
+                ignore_mismatched_sizes=True,
             )
         else:
-            # Create model from scratch with B0 config
             print("Creating SegFormer-B0 model from scratch")
             config = SegformerConfig(
                 num_labels=num_classes,
@@ -69,7 +68,6 @@ class SegFormerWrapper(nn.Module):
             )
             self.model = SegformerForSemanticSegmentation(config)
         
-        # Create image processor for preprocessing
         self.processor = SegformerImageProcessor(
             do_resize=True,
             size={"height": image_size[0], "width": image_size[1]},
@@ -78,7 +76,6 @@ class SegFormerWrapper(nn.Module):
             image_std=[0.229, 0.224, 0.225],
         )
         
-        # Count parameters
         total_params = sum(p.numel() for p in self.model.parameters())
         trainable_params = sum(p.numel() for p in self.model.parameters() if p.requires_grad)
         print(f"Total parameters: {total_params / 1e6:.2f}M")
@@ -107,8 +104,9 @@ class SegFormerWrapper(nn.Module):
             return_dict=True,
         )
         
-        # Upsample logits to match input resolution
-        logits = outputs.logits  # [B, num_classes, H/4, W/4]
+
+        
+        logits = outputs.logits
         logits = nn.functional.interpolate(
             logits,
             size=pixel_values.shape[-2:],  # Match input H, W
@@ -136,50 +134,7 @@ class SegFormerWrapper(nn.Module):
             outputs = self.forward(pixel_values, return_loss=False)
             predictions = outputs["logits"].argmax(dim=1)
         return predictions
-    
-    @torch.no_grad()
-    def export_onnx(
-        self,
-        output_path: str,
-        opset_version: int = 14,
-        dynamic_axes: bool = True,
-    ):
-        """
-        Export model to ONNX format.
-        
-        Args:
-            output_path: Path to save ONNX model
-            opset_version: ONNX opset version
-            dynamic_axes: Whether to use dynamic input/output sizes
-        """
-        self.eval()
-        
-        # Create dummy input
-        dummy_input = torch.randn(1, 3, *self.image_size)
-        
-        # Define dynamic axes
-        if dynamic_axes:
-            dynamic = {
-                "pixel_values": {0: "batch_size"},
-                "logits": {0: "batch_size"},
-            }
-        else:
-            dynamic = None
-        
-        # Export
-        torch.onnx.export(
-            self,
-            (dummy_input,),
-            output_path,
-            input_names=["pixel_values"],
-            output_names=["logits"],
-            dynamic_axes=dynamic,
-            opset_version=opset_version,
-            do_constant_folding=True,
-        )
-        
-        print(f"Model exported to ONNX: {output_path}")
-        
+            
     def get_param_groups(
         self,
         lr_encoder: float = 1e-5,

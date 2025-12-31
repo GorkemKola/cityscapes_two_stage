@@ -1,6 +1,13 @@
 data/
 outputs/
 report/
-notebooks/
 *.egg-info/
 *.egg
+*.pyc
+*.pdf
+__pycache__/
+*.py[cod]
+*.pyc
+*.pyo
+*.pyd
+*.so

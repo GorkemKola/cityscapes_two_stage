@@ -19,7 +19,6 @@ from pathlib import Path
 import yaml
 import torch
 
-# Add parent directory to path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from src.dataset import (
@@ -105,7 +104,6 @@ def main():
     
     args = parser.parse_args()
     
-    # Load configuration
     config = load_config(args.config)
     
     # Override config with CLI arguments
@@ -121,19 +119,16 @@ def main():
     if args.use_hf:
         config["dataset"]["use_huggingface"] = True
     
-    # Setup device
     if args.device:
         device = torch.device(args.device)
     else:
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Using device: {device}")
     
-    # Get image size and normalization
     image_size = config["dataset"]["image_size"]
     mean = tuple(config["dataset"]["mean"])
     std = tuple(config["dataset"]["std"])
     
-    # Create transforms
     train_transforms = get_train_transforms(
         image_size=(image_size, image_size),
         mean=mean,
@@ -145,7 +140,6 @@ def main():
         std=std,
     )
     
-    # Create data loaders
     use_hf = config["dataset"].get("use_huggingface", True)
     data_dir = config["dataset"]["data_dir"]
     batch_size = config["training"]["stage2"]["batch_size"]
@@ -191,7 +185,6 @@ def main():
         use_huggingface=use_hf,
     )
     
-    # Create model
     print("\nCreating model...")
     model = get_model(
         num_classes=config["model"]["num_classes"],
@@ -200,7 +193,6 @@ def main():
         image_size=(image_size, image_size),
     )
     
-    # Compute or load class weights if needed
     class_weights = None
     weighting_method = config["training"].get("class_weighting", "none")
     if weighting_method != "none":
@@ -221,7 +213,6 @@ def main():
             torch.save(class_weights, weights_file)
             print(f"Class weights saved to {weights_file}")
     
-    # Create trainer config
     trainer_config = {
         "num_classes": config["model"]["num_classes"],
         "ignore_index": config["dataset"]["ignore_index"],
@@ -245,20 +236,34 @@ def main():
         "patience": config["training"]["early_stopping"]["patience"],
     }
     
-    # Train
-    output_dir = Path(args.output_dir) / args.approach
+    # Check for Tanh weighted loss configuration (for two-stage with coarse data)
+    tanh_config = config["training"]["stage1"].get("tanh_weighted_loss", {})
+    tanh_enabled = tanh_config.get("enabled", False)
+    
+    approach_name = args.approach
+    if args.approach == "two-stage" and tanh_enabled:
+        approach_name = "two-stage_tanh"
+    
+    output_dir = Path(args.output_dir) / approach_name
     output_dir.mkdir(parents=True, exist_ok=True)
     
     print(f"\nStarting training with {args.approach} approach...")
+    if tanh_enabled and args.approach == "two-stage":
+        scale_factor = tanh_config.get("scale_factor", 0.5)
+        print(f"Tanh Weighted Loss: ENABLED (sigma = object_diameter * {scale_factor})")
     print(f"Output directory: {output_dir}")
     
+    print(f"Output directory: {output_dir}")
+    
+    config["class_weights"] = class_weights
+
     if args.approach == "two-stage":
         results = train_two_stage(
             model=model,
             coarse_loader=coarse_loader,
             fine_train_loader=fine_train_loader,
             fine_val_loader=fine_val_loader,
-            config=trainer_config,
+            config=config,
             device=device,
             output_dir=str(output_dir),
         )

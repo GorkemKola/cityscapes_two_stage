@@ -4,33 +4,33 @@
 
 | Approach | mIoU | Pixel Acc | Mean Acc | Freq-W IoU |
 |----------|------|-----------|----------|------------|
-| stage1 | 0.4489 | 0.8410 | 0.7005 | 0.7736 |
-| stage2 | 0.5035 | 0.8734 | 0.7674 | 0.8108 |
+| stage2 | 0.5594 | 0.9160 | 0.6459 | 0.8536 |
 | baseline | 0.4888 | 0.8614 | 0.7384 | 0.7974 |
+| boundary | 0.5519 | 0.9136 | 0.6409 | 0.8492 |
 
-**Best Approach:** stage2 (mIoU: 0.5035)
+**Best Approach:** stage2 (mIoU: 0.5594)
 
 
 ## Per-Class IoU
 
-| Class |stage1 | stage2 | baseline | Best |
+| Class |stage2 | baseline | boundary | Best |
 |-------|------|------|------|------|
-| road | 0.9147 | **0.9208** | 0.9158 | stage2 |
-| sidewalk | 0.5163 | **0.5946** | 0.5817 | stage2 |
-| building | 0.7608 | **0.8055** | 0.7923 | stage2 |
-| wall | 0.3161 | **0.4657** | 0.4235 | stage2 |
-| fence | 0.2232 | **0.3170** | 0.2703 | stage2 |
-| pole | 0.1741 | **0.2351** | 0.1943 | stage2 |
-| traffic light | 0.1909 | **0.2045** | 0.1800 | stage2 |
-| traffic sign | 0.3048 | **0.3533** | 0.3463 | stage2 |
-| vegetation | 0.7680 | **0.8332** | 0.8021 | stage2 |
-| terrain | **0.5067** | 0.4778 | 0.4509 | stage1 |
-| sky | 0.8504 | **0.8778** | 0.8761 | stage2 |
-| person | 0.3776 | **0.4763** | 0.4562 | stage2 |
-| rider | 0.1203 | **0.2195** | 0.2185 | stage2 |
-| car | 0.7426 | **0.7933** | 0.7866 | stage2 |
-| truck | **0.3678** | 0.3562 | 0.3415 | stage1 |
-| bus | 0.4434 | **0.5380** | 0.4767 | stage2 |
-| train | 0.4391 | 0.4549 | **0.4685** | baseline |
-| motorcycle | 0.1322 | 0.1885 | **0.2361** | baseline |
-| bicycle | 0.3797 | 0.4540 | **0.4703** | baseline |
+| road | **0.9546** | 0.9158 | 0.9507 | stage2 |
+| sidewalk | **0.6882** | 0.5817 | 0.6616 | stage2 |
+| building | **0.8502** | 0.7923 | 0.8483 | stage2 |
+| wall | **0.5207** | 0.4235 | 0.4904 | stage2 |
+| fence | **0.3943** | 0.2703 | 0.3785 | stage2 |
+| pole | 0.2480 | 0.1943 | **0.2572** | boundary |
+| traffic light | 0.2749 | 0.1800 | **0.2813** | boundary |
+| traffic sign | **0.4151** | 0.3463 | 0.3892 | stage2 |
+| vegetation | 0.8675 | 0.8021 | **0.8678** | boundary |
+| terrain | **0.5907** | 0.4509 | 0.5531 | stage2 |
+| sky | **0.9070** | 0.8761 | 0.8984 | stage2 |
+| person | 0.4873 | 0.4562 | **0.4949** | boundary |
+| rider | 0.1878 | **0.2185** | 0.1825 | baseline |
+| car | **0.8579** | 0.7866 | 0.8538 | stage2 |
+| truck | 0.5210 | 0.3415 | **0.5909** | boundary |
+| bus | **0.6164** | 0.4767 | 0.5951 | stage2 |
+| train | **0.5336** | 0.4685 | 0.4517 | stage2 |
+| motorcycle | 0.2033 | **0.2361** | 0.2241 | baseline |
+| bicycle | 0.5107 | 0.4703 | **0.5161** | boundary |

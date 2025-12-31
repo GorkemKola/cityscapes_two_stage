@@ -221,6 +221,19 @@ def main():
         print(f"  Std latency:  {benchmark_results['std_latency_ms']:.2f} ms")
         print(f"  FPS:          {benchmark_results['fps']:.1f}")
         
+        # Compute FLOPs
+        try:
+            flops_results = timer.compute_flops(
+                input_shape=(1, 3, image_size, image_size),
+            )
+            print(f"\nComputational Complexity:")
+            print(f"  FLOPs:        {flops_results['flops_readable']}")
+            print(f"  MACs:         {flops_results['macs_readable']}")
+            print(f"  Parameters:   {flops_results['params_readable']}")
+            benchmark_results["flops"] = flops_results
+        except ImportError as e:
+            print(f"\nWarning: Could not compute FLOPs - {e}")
+        
         results["benchmark"] = benchmark_results
     
     # Save results

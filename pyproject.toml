@@ -49,9 +49,8 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=7.0.0", "black>=23.0.0", "isort>=5.12.0", "flake8>=6.0.0"]
 wandb = ["wandb>=0.15.0"]
-onnx = ["onnx>=1.14.0", "onnxruntime>=1.15.0"]
 notebook = ["jupyter>=1.0.0", "ipywidgets>=8.0.0"]
-all = ["segformer-cityscapes[dev,wandb,onnx,notebook]"]
+all = ["segformer-cityscapes[dev,wandb,notebook]"]
 
 [project.scripts]
 train = "scripts.train:main"

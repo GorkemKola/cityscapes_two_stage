@@ -6,90 +6,44 @@ to 19 evaluation classes.
 """
 
 import os
+from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Callable, Union
 
 import numpy as np
 import torch
+import yaml
 from torch.utils.data import Dataset, DataLoader
 from PIL import Image
 
-try:
-    from datasets import load_dataset
-    HF_AVAILABLE = True
-except ImportError:
-    HF_AVAILABLE = False
+def _load_config() -> dict:
+    """Load configuration from config.yaml."""
+    config_path = Path(__file__).parent.parent / "config" / "config.yaml"
+    with open(config_path, "r") as f:
+        return yaml.safe_load(f)
+
+def _init_cityscapes_constants():
+    """Initialize Cityscapes constants from config."""
+    config = _load_config()
+    classes_config = config.get("classes", {})
+    
+    # Load label map (convert string keys to int)
+    label_map = {}
+    for k, v in classes_config.get("label_map", {}).items():
+        label_map[int(k)] = v
+    # Add license plate mapping (not in config as YAML doesn't support -1 as key easily)
+    label_map[-1] = 255
+    
+    # Load class names
+    class_names = classes_config.get("names", [])
+    
+    # Load colors
+    colors = np.array(classes_config.get("colors", []), dtype=np.uint8)
+    
+    return label_map, class_names, colors
 
 
-# Cityscapes label mapping: original ID -> train ID (19 classes + ignore)
-# Reference: https://github.com/mcordts/cityscapesScripts
-CITYSCAPES_LABEL_MAP = {
-    0: 255,   # unlabeled
-    1: 255,   # ego vehicle
-    2: 255,   # rectification border
-    3: 255,   # out of roi
-    4: 255,   # static
-    5: 255,   # dynamic
-    6: 255,   # ground
-    7: 0,     # road
-    8: 1,     # sidewalk
-    9: 255,   # parking
-    10: 255,  # rail track
-    11: 2,    # building
-    12: 3,    # wall
-    13: 4,    # fence
-    14: 255,  # guard rail
-    15: 255,  # bridge
-    16: 255,  # tunnel
-    17: 5,    # pole
-    18: 255,  # polegroup
-    19: 6,    # traffic light
-    20: 7,    # traffic sign
-    21: 8,    # vegetation
-    22: 9,    # terrain
-    23: 10,   # sky
-    24: 11,   # person
-    25: 12,   # rider
-    26: 13,   # car
-    27: 14,   # truck
-    28: 15,   # bus
-    29: 255,  # caravan
-    30: 255,  # trailer
-    31: 16,   # train
-    32: 17,   # motorcycle
-    33: 18,   # bicycle
-    -1: 255,  # license plate
-}
-
-# Class names for 19 evaluation classes
-CITYSCAPES_CLASSES = [
-    "road", "sidewalk", "building", "wall", "fence",
-    "pole", "traffic light", "traffic sign", "vegetation", "terrain",
-    "sky", "person", "rider", "car", "truck",
-    "bus", "train", "motorcycle", "bicycle"
-]
-
-# Class colors for visualization (RGB)
-CITYSCAPES_COLORS = np.array([
-    [128, 64, 128],   # road
-    [244, 35, 232],   # sidewalk
-    [70, 70, 70],     # building
-    [102, 102, 156],  # wall
-    [190, 153, 153],  # fence
-    [153, 153, 153],  # pole
-    [250, 170, 30],   # traffic light
-    [220, 220, 0],    # traffic sign
-    [107, 142, 35],   # vegetation
-    [152, 251, 152],  # terrain
-    [70, 130, 180],   # sky
-    [220, 20, 60],    # person
-    [255, 0, 0],      # rider
-    [0, 0, 142],      # car
-    [0, 0, 70],       # truck
-    [0, 60, 100],     # bus
-    [0, 80, 100],     # train
-    [0, 0, 230],      # motorcycle
-    [119, 11, 32],    # bicycle
-], dtype=np.uint8)
+# Load constants from config
+CITYSCAPES_LABEL_MAP, CITYSCAPES_CLASSES, CITYSCAPES_COLORS = _init_cityscapes_constants()
 
 
 def convert_label_to_trainid(label: np.ndarray) -> np.ndarray:
@@ -135,7 +89,6 @@ class CityscapesDataset(Dataset):
         assert split in ["train", "val", "test"], f"Invalid split: {split}"
         assert mode in ["fine", "coarse"], f"Invalid mode: {mode}"
         
-        # Build file lists
         self.images = []
         self.labels = []
         self._load_file_list()
@@ -197,13 +150,12 @@ class CityscapesDataset(Dataset):
             image = transformed["image"]
             label = transformed["mask"]
         
-        # Convert to tensors if not already
         if isinstance(image, np.ndarray):
             image = torch.from_numpy(image.transpose(2, 0, 1)).float() / 255.0
         if isinstance(label, np.ndarray):
             label = torch.from_numpy(label).long()
         elif isinstance(label, torch.Tensor):
-            label = label.long()  # Ensure Long dtype for CrossEntropyLoss
+            label = label.long()
             
         result = {
             "pixel_values": image,
@@ -216,66 +168,6 @@ class CityscapesDataset(Dataset):
             
         return result
 
-
-class CityscapesHFDataset(Dataset):
-    """
-    Cityscapes dataset loaded from HuggingFace datasets hub.
-    
-    Requires accepting the license at: https://huggingface.co/datasets/cityscapes
-    
-    Args:
-        split: 'train' or 'validation'
-        transform: Albumentations transform to apply
-    """
-    
-    def __init__(
-        self,
-        split: str = "train",
-        transform: Optional[Callable] = None,
-    ):
-        if not HF_AVAILABLE:
-            raise ImportError("Please install datasets: pip install datasets")
-            
-        # HuggingFace uses 'validation' instead of 'val'
-        hf_split = "validation" if split == "val" else split
-        
-        print(f"Loading Cityscapes {hf_split} split from HuggingFace...")
-        self.dataset = load_dataset("cityscapes", "semantic", split=hf_split)
-        self.transform = transform
-        
-        print(f"Loaded {len(self.dataset)} images")
-        
-    def __len__(self) -> int:
-        return len(self.dataset)
-    
-    def __getitem__(self, idx: int) -> Dict[str, torch.Tensor]:
-        item = self.dataset[idx]
-        
-        # Get image and semantic segmentation
-        image = np.array(item["image"].convert("RGB"))
-        label = np.array(item["semantic_segmentation"])
-        
-        # Convert label IDs to train IDs
-        label = convert_label_to_trainid(label)
-        
-        # Apply transforms
-        if self.transform is not None:
-            transformed = self.transform(image=image, mask=label)
-            image = transformed["image"]
-            label = transformed["mask"]
-        
-        # Convert to tensors if not already
-        if isinstance(image, np.ndarray):
-            image = torch.from_numpy(image.transpose(2, 0, 1)).float() / 255.0
-        if isinstance(label, np.ndarray):
-            label = torch.from_numpy(label).long()
-            
-        return {
-            "pixel_values": image,
-            "labels": label,
-        }
-
-
 def get_cityscapes_dataloader(
     root: Optional[str] = None,
     split: str = "train",
@@ -284,7 +176,6 @@ def get_cityscapes_dataloader(
     batch_size: int = 8,
     num_workers: int = 4,
     pin_memory: bool = True,
-    use_huggingface: bool = False,
     shuffle: Optional[bool] = None,
 ) -> DataLoader:
     """
@@ -298,7 +189,6 @@ def get_cityscapes_dataloader(
         batch_size: Batch size
         num_workers: Number of data loading workers
         pin_memory: Whether to pin memory for faster GPU transfer
-        use_huggingface: Whether to use HuggingFace dataset
         shuffle: Whether to shuffle (default: True for train, False otherwise)
         
     Returns:
@@ -307,16 +197,12 @@ def get_cityscapes_dataloader(
     if shuffle is None:
         shuffle = (split == "train")
     
-    if use_huggingface:
-        if mode == "coarse":
-            raise ValueError("Coarse annotations not available on HuggingFace")
-        dataset = CityscapesHFDataset(split=split, transform=transform)
-    else:
-        if root is None:
-            raise ValueError("Must provide root directory for local dataset")
-        dataset = CityscapesDataset(
-            root=root, split=split, mode=mode, transform=transform
-        )
+    if root is None:
+        raise ValueError("Must provide root directory for local dataset")
+
+    dataset = CityscapesDataset(
+        root=root, split=split, mode=mode, transform=transform
+    )
     
     return DataLoader(
         dataset,
@@ -354,7 +240,6 @@ def compute_class_weights(
         for c in range(num_classes):
             class_counts[c] += (labels == c).sum().item()
     
-    # Avoid division by zero
     class_counts = class_counts.clamp(min=1)
     
     if method == "inverse_frequency":
@@ -364,7 +249,6 @@ def compute_class_weights(
     else:
         raise ValueError(f"Unknown weighting method: {method}")
     
-    # Normalize weights
     weights = weights / weights.sum() * num_classes
     
     print(f"Class weights computed: min={weights.min():.4f}, max={weights.max():.4f}")

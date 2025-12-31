@@ -1,7 +1,7 @@
 """
 Evaluation metrics for semantic segmentation.
 
-Implements mIoU, class-wise IoU, pixel accuracy, and FPS benchmarking.
+Implements mIoU, class-wise IoU, pixel accuracy, FPS benchmarking, and FLOPs calculation.
 """
 
 from typing import Dict, List, Optional, Tuple
@@ -57,6 +57,12 @@ class SegmentationMetrics:
             predictions: Predicted labels [B, H, W] or logits [B, C, H, W]
             targets: Ground truth labels [B, H, W]
         """
+        # Convert numpy to tensor if needed
+        if isinstance(predictions, np.ndarray):
+            predictions = torch.from_numpy(predictions)
+        if isinstance(targets, np.ndarray):
+            targets = torch.from_numpy(targets)
+
         # Convert logits to predictions if needed
         if predictions.dim() == 4:
             predictions = predictions.argmax(dim=1)
@@ -237,16 +243,98 @@ class InferenceTimer:
                 
         times = np.array(times)
         
+        batch_size = input_shape[0]
+        fps = 1000.0 / times.mean()
+        throughput = fps * batch_size  # images per second
+        
         return {
             "mean_latency_ms": float(times.mean()),
             "std_latency_ms": float(times.std()),
             "min_latency_ms": float(times.min()),
             "max_latency_ms": float(times.max()),
             "median_latency_ms": float(np.median(times)),
-            "fps": float(1000.0 / times.mean()),
-            "batch_size": input_shape[0],
+            "fps": float(fps),
+            "throughput_imgs_per_sec": float(throughput),
+            "batch_size": batch_size,
             "input_resolution": f"{input_shape[2]}x{input_shape[3]}",
         }
+
+    @torch.no_grad()
+    def compute_flops(
+        self,
+        input_shape: Tuple[int, ...] = (1, 3, 512, 512),
+    ) -> Dict[str, any]:
+        """
+        Compute FLOPs and MACs for the model.
+        
+        Requires either 'fvcore' or 'thop' library.
+        Install with: pip install fvcore  OR  pip install thop
+        
+        Args:
+            input_shape: Input tensor shape (B, C, H, W)
+            
+        Returns:
+            Dictionary with FLOPs, MACs, and parameters count
+        """
+        self.model.eval()
+        dummy_input = torch.randn(*input_shape, device=self.device)
+        
+        # Try fvcore first (Facebook's library, more accurate)
+        try:
+            from fvcore.nn import FlopCountAnalysis
+            
+            flops_analyzer = FlopCountAnalysis(self.model, dummy_input)
+            flops = flops_analyzer.total()
+            # Use direct parameter counting for accuracy
+            total_params = sum(p.numel() for p in self.model.parameters())
+            
+            return {
+                "flops": flops,
+                "flops_readable": self._format_number(flops, "FLOPs"),
+                "macs": flops // 2,  # Approximate: FLOPs ≈ 2 * MACs
+                "macs_readable": self._format_number(flops // 2, "MACs"),
+                "params": total_params,
+                "params_readable": self._format_number(total_params, "params"),
+                "input_resolution": f"{input_shape[2]}x{input_shape[3]}",
+                "library": "fvcore",
+            }
+        except ImportError:
+            pass
+        
+        # Fallback to thop
+        try:
+            from thop import profile
+            
+            macs, params = profile(self.model, inputs=(dummy_input,), verbose=False)
+            flops = macs * 2  # Approximate: FLOPs ≈ 2 * MACs
+            
+            return {
+                "flops": int(flops),
+                "flops_readable": self._format_number(flops, "FLOPs"),
+                "macs": int(macs),
+                "macs_readable": self._format_number(macs, "MACs"),
+                "params": int(params),
+                "params_readable": self._format_number(params, "params"),
+                "input_resolution": f"{input_shape[2]}x{input_shape[3]}",
+                "library": "thop",
+            }
+        except ImportError:
+            pass
+        
+        # No library available
+        raise ImportError(
+            "Neither 'fvcore' nor 'thop' is installed. "
+            "Install one with: pip install fvcore  OR  pip install thop"
+        )
+    
+    @staticmethod
+    def _format_number(num: float, suffix: str = "") -> str:
+        """Format large numbers with K/M/G/T suffixes."""
+        for unit in ["", "K", "M", "G", "T"]:
+            if abs(num) < 1000:
+                return f"{num:.2f} {unit}{suffix}"
+            num /= 1000
+        return f"{num:.2f} P{suffix}"
 
 
 def compute_class_weights(

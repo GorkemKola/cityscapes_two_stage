@@ -29,16 +29,19 @@ def denormalize_image(image: np.ndarray) -> np.ndarray:
     Returns:
         Denormalized image [H, W, 3] as uint8
     """
-    # Handle channel-first format
+    if image.dtype == np.uint8:
+        return image
+
     if image.shape[0] == 3:
         image = image.transpose(1, 2, 0)
     
-    # Check if image appears to be ImageNet normalized (has negative values or values > 1)
-    if image.min() < 0 or image.max() > 1.5:
+    # Check if image is normalized (approx mean 0, std 1)
+    # Simple heuristic: if min < 0, it's definitely normalized
+    # If max <= 1.0, it might be [0,1] float or normalized
+    if image.min() < 0:
         # Denormalize: image = image * std + mean
         image = image * IMAGENET_STD + IMAGENET_MEAN
     
-    # Clip to [0, 1] and convert to uint8
     image = np.clip(image, 0, 1)
     image = (image * 255).astype(np.uint8)
     
@@ -67,15 +70,12 @@ def create_color_mask(
     if isinstance(mask, torch.Tensor):
         mask = mask.cpu().numpy()
         
-    # Create output image
     h, w = mask.shape
     color_mask = np.zeros((h, w, 3), dtype=np.uint8)
     
-    # Fill in colors
     for class_id in range(len(colors)):
         color_mask[mask == class_id] = colors[class_id]
     
-    # Ignore regions are black
     color_mask[mask == ignore_index] = [0, 0, 0]
     
     return color_mask
@@ -112,7 +112,6 @@ def visualize_prediction(
     if colors is None:
         colors = CITYSCAPES_COLORS
         
-    # Convert tensors to numpy
     if isinstance(image, torch.Tensor):
         image = image.cpu().numpy()
     if isinstance(prediction, torch.Tensor):
@@ -120,29 +119,23 @@ def visualize_prediction(
     if ground_truth is not None and isinstance(ground_truth, torch.Tensor):
         ground_truth = ground_truth.cpu().numpy()
         
-    # Denormalize image to [0, 255]
     image = denormalize_image(image)
         
-    # Create color masks
     pred_mask = create_color_mask(prediction, colors)
     
-    # Determine number of subplots
     n_cols = 3 if ground_truth is not None else 2
     
     fig, axes = plt.subplots(1, n_cols, figsize=figsize)
     
-    # Original image
     axes[0].imshow(image)
     axes[0].set_title("Input Image", fontsize=14)
     axes[0].axis("off")
     
-    # Prediction overlay
     overlay = (image * (1 - alpha) + pred_mask * alpha).astype(np.uint8)
     axes[1].imshow(overlay)
     axes[1].set_title("Prediction", fontsize=14)
     axes[1].axis("off")
     
-    # Ground truth (if provided)
     if ground_truth is not None:
         gt_mask = create_color_mask(ground_truth, colors)
         gt_overlay = (image * (1 - alpha) + gt_mask * alpha).astype(np.uint8)
@@ -150,7 +143,6 @@ def visualize_prediction(
         axes[2].set_title("Ground Truth", fontsize=14)
         axes[2].axis("off")
     
-    # Add legend with present classes
     present_classes = np.unique(prediction)
     if ground_truth is not None:
         present_classes = np.union1d(present_classes, np.unique(ground_truth))
@@ -234,24 +226,20 @@ def create_comparison_grid(
         if isinstance(pred, torch.Tensor):
             pred = pred.cpu().numpy()
             
-        # Denormalize image to [0, 255]
         image = denormalize_image(image)
             
         pred_mask = create_color_mask(pred, colors)
         
-        # Image
         axes[base_row, col].imshow(image)
         axes[base_row, col].axis("off")
         if idx < n_cols:
             axes[base_row, col].set_title("Input", fontsize=10)
         
-        # Prediction
         axes[base_row + 1, col].imshow(pred_mask)
         axes[base_row + 1, col].axis("off")
         if idx < n_cols:
             axes[base_row + 1, col].set_title("Prediction", fontsize=10)
         
-        # Ground truth
         if ground_truths is not None:
             gt = ground_truths[idx]
             if isinstance(gt, torch.Tensor):
@@ -262,7 +250,6 @@ def create_comparison_grid(
             if idx < n_cols:
                 axes[base_row + 2, col].set_title("Ground Truth", fontsize=10)
     
-    # Hide unused axes
     for row in range(n_rows):
         for col in range(n_cols):
             if row >= len(images) * n_rows_per_sample // n_cols * n_rows_per_sample:
@@ -303,7 +290,6 @@ def plot_class_distribution(
         
     class_iou = metrics.compute_class_iou()
     
-    # Filter valid IoUs
     names = []
     ious = []
     bar_colors = []
@@ -342,12 +328,10 @@ if __name__ == "__main__":
     # Quick test
     print("Testing visualization utilities...")
     
-    # Create dummy data
     image = np.random.randint(0, 255, (512, 512, 3), dtype=np.uint8)
     prediction = np.random.randint(0, 19, (512, 512), dtype=np.uint8)
     ground_truth = np.random.randint(0, 19, (512, 512), dtype=np.uint8)
     
-    # Test visualization
     fig = visualize_prediction(image, prediction, ground_truth)
     print("Visualization created successfully")
     plt.close(fig)

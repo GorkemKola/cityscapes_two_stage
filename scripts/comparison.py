@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 """
-Compare training results across different approaches (stage1, stage2, baseline).
+Compare training results across different approaches (stage2, baseline, boundary).
 Generates comparison plots and summary tables.
 """
 
@@ -36,8 +36,16 @@ def plot_training_curves(
     """Plot training curves for all approaches."""
     fig, axes = plt.subplots(1, 2, figsize=(14, 5))
     
-    colors = {'stage1': '#2ecc71', 'stage2': '#3498db', 'baseline': '#e74c3c'}
-    markers = {'stage1': 'o', 'stage2': 's', 'baseline': '^'}
+    colors = {
+        'stage2': '#3498db', 
+        'baseline': '#e74c3c',
+        'boundary': '#9b59b6',
+    }
+    markers = {
+        'stage2': 's', 
+        'baseline': '^',
+        'boundary': 'D',
+    }
     
     # Plot training loss
     ax = axes[0]
@@ -58,9 +66,8 @@ def plot_training_curves(
     ax.set_title('Training & Validation Loss', fontsize=14, fontweight='bold')
     ax.legend(loc='upper right')
     ax.grid(True, alpha=0.3)
-    ax.set_yscale('log')
+    ax.set_yscale('log')    
     
-    # Plot mIoU
     ax = axes[1]
     for name, history in histories.items():
         if history and 'val_miou' in history:
@@ -69,7 +76,7 @@ def plot_training_curves(
                    label=name, color=colors.get(name, 'gray'),
                    marker=markers.get(name, '.'), markevery=max(1, len(epochs)//10),
                    linewidth=2)
-            # Mark best mIoU
+
             best_idx = np.argmax(history['val_miou'])
             best_miou = history['val_miou'][best_idx]
             ax.scatter([best_idx + 1], [best_miou], s=100, 
@@ -95,7 +102,6 @@ def plot_class_iou_comparison(
     output_dir: Path
 ):
     """Plot per-class IoU comparison as grouped bar chart."""
-    # Get class names from first result (check both class_iou and per_class_iou keys)
     class_names = None
     for name, result in results.items():
         class_iou = result.get('per_class_iou') or result.get('class_iou')
@@ -110,8 +116,12 @@ def plot_class_iou_comparison(
     fig, ax = plt.subplots(figsize=(16, 8))
     
     x = np.arange(len(class_names))
-    width = 0.25
-    colors = {'stage1': '#2ecc71', 'stage2': '#3498db', 'baseline': '#e74c3c'}
+    width = 0.2
+    colors = {
+        'stage2': '#3498db', 
+        'baseline': '#e74c3c',
+        'boundary': '#9b59b6',
+    }
     
     bars = []
     labels = []
@@ -152,7 +162,11 @@ def plot_metrics_radar(
     angles = np.linspace(0, 2 * np.pi, len(metrics), endpoint=False).tolist()
     angles += angles[:1]  # Complete the circle
     
-    colors = {'stage1': '#2ecc71', 'stage2': '#3498db', 'baseline': '#e74c3c'}
+    colors = {
+        'stage2': '#3498db', 
+        'baseline': '#e74c3c',
+        'boundary': '#9b59b6',
+    }
     
     for name, result in results.items():
         if result:
@@ -196,7 +210,6 @@ def generate_summary_table(
                 f"{result.get('frequency_weighted_iou', 0):.4f} |"
             )
     
-    # Find best approach
     best_miou = 0
     best_name = None
     for name, result in results.items():
@@ -206,10 +219,8 @@ def generate_summary_table(
     
     lines.append(f"\n**Best Approach:** {best_name} (mIoU: {best_miou:.4f})\n")
     
-    # Per-class comparison
     lines.append("\n## Per-Class IoU\n")
     
-    # Get class names (check both class_iou and per_class_iou keys)
     class_names = None
     for name, result in results.items():
         class_iou = result.get('per_class_iou') or result.get('class_iou')
@@ -245,7 +256,7 @@ def generate_summary_table(
             row += f" {best_approach} |"
             lines.append(row)
     
-    # Write to file
+    
     with open(output_dir / 'comparison_summary.md', 'w') as f:
         f.write('\n'.join(lines))
     print(f"Saved comparison summary to {output_dir / 'comparison_summary.md'}")
@@ -280,32 +291,19 @@ def main():
     
     outputs_dir = Path(args.outputs_dir)
     output_dir = Path(args.output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
-    
-    # Load training histories
+    output_dir.mkdir(parents=True, exist_ok=True)    
     histories = {}
     results = {}
     
-    # Load two-stage training_results.json (contains both stage1 and stage2 histories)
     two_stage_results = load_evaluation_results(
         outputs_dir / 'two-stage' / 'training_results.json'
     )
     if two_stage_results:
-        if 'stage1' in two_stage_results:
-            histories['stage1'] = two_stage_results['stage1']
-            print("Loaded stage1 training history from training_results.json")
         if 'stage2' in two_stage_results:
             histories['stage2'] = two_stage_results['stage2']
             print("Loaded stage2 training history from training_results.json")
     
     # Also try loading from separate history files
-    stage1_history = load_training_history(
-        outputs_dir / 'two-stage' / 'stage1' / 'training_history.json'
-    )
-    if stage1_history and 'stage1' not in histories:
-        histories['stage1'] = stage1_history
-        print("Loaded stage1 training history from stage1/training_history.json")
-    
     stage2_history = load_training_history(
         outputs_dir / 'two-stage' / 'stage2' / 'training_history.json'
     )
@@ -313,7 +311,7 @@ def main():
         histories['stage2'] = stage2_history
         print("Loaded stage2 training history from stage2/training_history.json")
     
-    # Baseline (direct fine-tuning)
+    
     baseline_history = load_training_history(
         outputs_dir / 'baseline' / 'training_history.json'
     )
@@ -321,15 +319,34 @@ def main():
         histories['baseline'] = baseline_history
         print("Loaded baseline training history")
     
+    # Boundary (two-stage_tanh) training history
+    boundary_results = load_evaluation_results(
+        outputs_dir / 'two-stage_tanh' / 'training_results.json'
+    )
+    if boundary_results:
+        if 'stage2' in boundary_results:
+            histories['boundary'] = boundary_results['stage2']
+            print("Loaded boundary training history from training_results.json")
+    
+    # Also try from stage2 subdirectory
+    boundary_history = load_training_history(
+        outputs_dir / 'two-stage_tanh' / 'stage2' / 'training_history.json'
+    )
+    if boundary_history and 'boundary' not in histories:
+        histories['boundary'] = boundary_history
+        print("Loaded boundary training history from stage2/training_history.json")
+    
     # Load evaluation results from evaluation_results/<approach>/ directories
     eval_base = Path('evaluation_results')
-    for approach in ['stage1', 'stage2', 'baseline']:
+    for approach in ['stage2', 'baseline', 'stage2_tanh']:
         eval_path = eval_base / approach / 'evaluation_results.json'
         if eval_path.exists():
             eval_result = load_evaluation_results(eval_path)
             if eval_result:
-                results[approach] = eval_result
-                print(f"Loaded {approach} evaluation results from {eval_path}")
+                # Use friendlier name for display
+                display_name = 'boundary' if approach == 'stage2_tanh' else approach
+                results[display_name] = eval_result
+                print(f"Loaded {display_name} evaluation results from {eval_path}")
     
     # Also check the root evaluation_results directory
     root_eval = eval_base / 'evaluation_results.json'
@@ -338,14 +355,14 @@ def main():
         if eval_result:
             # Determine which approach this belongs to based on checkpoint path
             checkpoint = eval_result.get('checkpoint', '')
-            for approach in ['stage2', 'stage1', 'baseline']:
+            for approach in ['stage2', 'baseline']:
                 if approach in checkpoint and approach not in results:
                     results[approach] = eval_result
                     print(f"Loaded {approach} evaluation results from {root_eval}")
                     break
     
     # Try to load from outputs directory as fallback
-    for approach in ['stage1', 'stage2', 'baseline']:
+    for approach in ['stage2', 'baseline']:
         if approach not in results:
             possible_paths = [
                 outputs_dir / approach / 'evaluation_results.json',

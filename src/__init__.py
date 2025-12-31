@@ -10,6 +10,7 @@ from .model import get_model, SegFormerWrapper
 from .metrics import SegmentationMetrics
 from .transforms import get_train_transforms, get_val_transforms
 from .visualization import visualize_prediction, create_color_mask
+from .losses import TanhWeightedLoss
 
 __version__ = "0.1.0"
 __all__ = [
@@ -22,4 +23,6 @@ __all__ = [
     "get_val_transforms",
     "visualize_prediction",
     "create_color_mask",
+    "TanhWeightedLoss",
 ]
+

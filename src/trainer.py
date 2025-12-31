@@ -22,6 +22,7 @@ from tqdm import tqdm
 
 from .model import SegFormerWrapper
 from .metrics import SegmentationMetrics
+from .losses import TanhWeightedLoss
 
 
 class PolynomialLRDecay(LambdaLR):
@@ -116,40 +117,51 @@ class Trainer:
         self.device = device
         self.output_dir = Path(output_dir)
         
-        # Create output directories
         self.output_dir.mkdir(parents=True, exist_ok=True)
         (self.output_dir / "checkpoints").mkdir(exist_ok=True)
         (self.output_dir / "logs").mkdir(exist_ok=True)
         
-        # Setup optimizer
         self.optimizer = self._create_optimizer()
         
-        # Setup loss function
         self.class_weights = config.get("class_weights")
         if self.class_weights is not None:
             self.class_weights = self.class_weights.to(device)
-        self.criterion = nn.CrossEntropyLoss(
-            weight=self.class_weights,
-            ignore_index=config.get("ignore_index", 255),
-        )
         
-        # Setup mixed precision
+        tanh_config = config.get("tanh_weighted_loss", {})
+        tanh_enabled = tanh_config.get("enabled", False) if tanh_config else False
+        ignore_index = config.get("ignore_index", 255)
+        
+        if tanh_enabled:
+            # Use Tanh-weighted loss (sigma = object diameter * scale_factor)
+            scale_factor = tanh_config.get("scale_factor", 0.5)
+            min_sigma = tanh_config.get("min_sigma", 3.0)
+            from .losses import TanhWeightedLoss
+            self.criterion = TanhWeightedLoss(
+                scale_factor=scale_factor,
+                min_sigma=min_sigma,
+                ignore_index=ignore_index,
+                weight=self.class_weights,
+            )
+            print(f"Using TanhWeightedLoss with scale_factor={scale_factor}, min_sigma={min_sigma}")
+        else:
+            # Standard cross-entropy loss
+            self.criterion = nn.CrossEntropyLoss(
+                weight=self.class_weights,
+                ignore_index=ignore_index,
+            )
+        
         self.use_amp = config.get("mixed_precision", True)
         self.scaler = GradScaler() if self.use_amp else None
         
-        # Setup gradient clipping
         self.max_grad_norm = config.get("gradient_clip_max_norm", 1.0)
         
-        # Setup metrics
         self.metrics = SegmentationMetrics(
             num_classes=config.get("num_classes", 19),
             ignore_index=config.get("ignore_index", 255),
         )
         
-        # Setup tensorboard
         self.writer = SummaryWriter(log_dir=str(self.output_dir / "logs"))
         
-        # Training state
         self.epoch = 0
         self.global_step = 0
         self.best_miou = 0.0
@@ -358,14 +370,11 @@ class Trainer:
         for epoch in range(num_epochs):
             self.epoch = epoch
             
-            # Train
             train_metrics = self.train_epoch()
             scheduler.step()
             
-            # Validate
             val_metrics = self.validate()
             
-            # Log metrics
             print(
                 f"\nEpoch {epoch + 1}/{num_epochs}: "
                 f"train_loss={train_metrics['train_loss']:.4f}, "
@@ -377,12 +386,10 @@ class Trainer:
             self.writer.add_scalar("val/miou", val_metrics["val_miou"], epoch)
             self.writer.add_scalar("val/pixel_accuracy", val_metrics["val_pixel_accuracy"], epoch)
             
-            # Update history
             history["train_loss"].append(train_metrics["train_loss"])
             history["val_loss"].append(val_metrics["val_loss"])
             history["val_miou"].append(val_metrics["val_miou"])
             
-            # Save checkpoint
             is_best = val_metrics["val_miou"] > self.best_miou
             if is_best:
                 self.best_miou = val_metrics["val_miou"]
@@ -395,17 +402,14 @@ class Trainer:
             if is_best and self.config.get("save_best", True):
                 self.save_checkpoint(all_metrics, is_best=True)
             
-            # Early stopping
             if early_stopping and stopper(val_metrics["val_miou"]):
                 print(f"Early stopping triggered after {epoch + 1} epochs")
                 break
         
         self.writer.close()
         
-        # Save final checkpoint
         self.save_checkpoint(all_metrics, filename="final_model.pth")
         
-        # Save history
         with open(self.output_dir / "training_history.json", "w") as f:
             json.dump(history, f, indent=2)
         
@@ -441,17 +445,32 @@ def train_two_stage(
     
     results = {}
     
-    # Stage 1: Train on coarse annotations
     print("\n" + "=" * 50)
-    print("Stage 1: Training on coarse annotations")
+    print("Starting Stage 1: Coarse Annotation Training")
     print("=" * 50)
     
+    common_config = {
+        "num_classes": config["model"]["num_classes"],
+        "ignore_index": config["dataset"]["ignore_index"],
+        "weight_decay": config["training"]["optimizer"]["weight_decay"],
+        "betas": config["training"]["optimizer"]["betas"],
+        "scheduler_power": config["training"]["scheduler"]["power"],
+        "min_lr": config["training"]["scheduler"]["min_lr"],
+        "gradient_clip_max_norm": config["training"]["gradient_clip_max_norm"],
+        "mixed_precision": config["training"]["mixed_precision"],
+        "log_every_n_steps": config["logging"]["log_every_n_steps"],
+        "save_every_n_epochs": config["logging"]["save_every_n_epochs"],
+        "save_best": config["logging"]["save_best"],
+        "class_weights": config.get("class_weights"),
+    }
+
+    stage1_params = config["training"]["stage1"]
     stage1_config = {
-        **config,
-        "learning_rate": config.get("stage1_lr", 6e-5),
+        **common_config,
+        "learning_rate": stage1_params["learning_rate"],
+        "tanh_weighted_loss": stage1_params.get("tanh_weighted_loss", {}),
     }
     
-    # Create a dummy val loader for stage 1 (use a subset of coarse)
     trainer_stage1 = Trainer(
         model=model,
         train_loader=coarse_loader,
@@ -462,20 +481,31 @@ def train_two_stage(
     )
     
     stage1_history = trainer_stage1.train(
-        num_epochs=config.get("stage1_epochs", 25),
+        num_epochs=stage1_params["epochs"],
         early_stopping=False,  # Don't early stop on stage 1
     )
     
     results["stage1"] = stage1_history
     
-    # Stage 2: Fine-tune on fine annotations
+    stage1_best_path = output_path / "stage1" / "checkpoints" / "best_model.pth"
+    if stage1_best_path.exists():
+        print(f"Loading best model from Stage 1: {stage1_best_path}")
+        checkpoint = torch.load(stage1_best_path, map_location=device)
+        model.load_state_dict(checkpoint["model_state_dict"])
+        print(f"Loaded Stage 1 best model (Epoch {checkpoint['epoch']}) with val_miou: {checkpoint['metrics']['val_miou']:.4f}")
+    else:
+        print("Warning: Stage 1 best model not found, continuing with last epoch weights.")
+    
     print("\n" + "=" * 50)
     print("Stage 2: Fine-tuning on fine annotations")
     print("=" * 50)
     
+    stage2_params = config["training"]["stage2"]
     stage2_config = {
-        **config,
-        "learning_rate": config.get("stage2_lr", 3e-5),
+        **common_config,
+        "learning_rate": stage2_params["learning_rate"],
+        # Stage 2 uses standard CE loss (no boundary weighting)
+        "tanh_weighted_loss": {"enabled": False},
     }
     
     trainer_stage2 = Trainer(
@@ -488,14 +518,13 @@ def train_two_stage(
     )
     
     stage2_history = trainer_stage2.train(
-        num_epochs=config.get("stage2_epochs", 100),
-        early_stopping=config.get("early_stopping", True),
-        patience=config.get("patience", 15),
+        num_epochs=stage2_params["epochs"],
+        early_stopping=config["training"]["early_stopping"]["enabled"],
+        patience=config["training"]["early_stopping"]["patience"],
     )
     
     results["stage2"] = stage2_history
     
-    # Save combined results
     with open(output_path / "training_results.json", "w") as f:
         json.dump(results, f, indent=2)
     
